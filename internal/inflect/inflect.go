@@ -25,7 +25,6 @@ var substitutions = map[message.Kind]map[string]string{
 		"<produce>":       "record",
 		"<produced>":      "recorded",
 		"<producing>":     "recording",
-		"<dispatcher>":    "dogma.EventRecorder",
 		"<handles-route>": "HandlesEvent",
 	},
 	message.DeadlineKind: {

@@ -76,7 +76,7 @@ func TestInflect(t *testing.T) {
 			{
 				Template: "via a <dispatcher>",
 				Command:  "via a dogma.CommandExecutor",
-				Event:    "via a dogma.EventRecorder",
+				Event:    "via a <dispatcher>",
 				Deadline: "via a <dispatcher>",
 			},
 			{

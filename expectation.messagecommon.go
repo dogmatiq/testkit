@@ -73,7 +73,9 @@ func reportNoMatch(rep *Report, t *tracker) {
 		s.AppendListItem("verify the logic within the '%s' %s message handler", n, t.engagedType[n])
 	}
 
-	if t.options.MatchDispatchCycleStartedFacts {
+	// Only commands can be produced outside of a handler, via a
+	// dogma.CommandExecutor.
+	if t.options.MatchDispatchCycleStartedFacts && t.kind == message.CommandKind {
 		s.AppendListItem(inflect.Sprint(t.kind, "verify the logic within the code that uses the <dispatcher>"))
 	}
 }
