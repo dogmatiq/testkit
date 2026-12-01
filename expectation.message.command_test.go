@@ -203,7 +203,7 @@ func TestToExecuteCommand(t *testing.T) {
 				`  | `,
 				`  | MESSAGE DIFF`,
 				`  |     *stubs.CommandStub[github.com/dogmatiq/enginekit/enginetest/stubs.TypeC]{`,
-				`  |         Content:         "<[-differ-]{+cont+}ent>"`,
+				`  |         Content:         "<[-different-]{+content+}>"`,
 				`  |         ValidationError: ""`,
 				`  |     }`,
 			),

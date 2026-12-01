@@ -374,7 +374,7 @@ func TestTest_Annotate(t *testing.T) {
 			`  | `,
 			`  | MESSAGE DIFF`,
 			`  |     *stubs.EventStub[github.com/dogmatiq/enginekit/enginetest/stubs.TypeA]{`,
-			`  |         Content:         "A[-2-]{+1+}" <<[-bob-]{+anna+}'s customer ID>>`,
+			`  |         Content:         "[-A2-]{+A1+}" <<[-bob-]{+anna+}'s customer ID>>`,
 			`  |         ValidationError: ""`,
 			`  |     }`,
 		)(t, mt)
