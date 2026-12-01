@@ -11,6 +11,15 @@ The format is based on [Keep a Changelog], and this project adheres to
 [semantic versioning]: https://semver.org/spec/v2.0.0.html
 [bc]: https://github.com/dogmatiq/.github/blob/main/VERSIONING.md#changelogs
 
+## [Unreleased]
+
+### Changed
+
+- The message diff in test reports now compares the messages line by line, and
+  then compares each changed line word by word. Identifiers, words and numbers
+  are shown as whole values instead of as interleaved fragments, and a change
+  never spans more than one line.
+
 ## [0.26.0] - 2026-11-19
 
 ### Added

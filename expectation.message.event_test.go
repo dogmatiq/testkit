@@ -231,7 +231,7 @@ func TestToRecordEvent(t *testing.T) {
 				`  | `,
 				`  | MESSAGE DIFF`,
 				`  |     *stubs.EventStub[github.com/dogmatiq/enginekit/enginetest/stubs.TypeE]{`,
-				`  |         Content:         "<[-differ-]{+cont+}ent>"`,
+				`  |         Content:         "<[-different-]{+content+}>"`,
 				`  |         ValidationError: ""`,
 				`  |     }`,
 			),

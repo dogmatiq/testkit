@@ -172,7 +172,7 @@ func TestToExecuteCommand_WhenUsedWithCallAction(t *testing.T) {
 				`  | `,
 				`  | MESSAGE DIFF`,
 				`  |     *stubs.CommandStub[github.com/dogmatiq/enginekit/enginetest/stubs.TypeX]{`,
-				`  |         Content:         "<[-differ-]{+cont+}ent>"`,
+				`  |         Content:         "<[-different-]{+content+}>"`,
 				`  |         ValidationError: ""`,
 				`  |     }`,
 			),
