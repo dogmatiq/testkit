@@ -50,6 +50,16 @@ func TestController(t *testing.T) {
 		xtesting.Expect(t, "unexpected handler config", ctrl.HandlerConfig(), cfg)
 	})
 
+	t.Run("func NextDeadline()", func(t *testing.T) {
+		t.Run("it returns false", func(t *testing.T) {
+			_, _, ctrl, _ := newController()
+
+			if _, ok := ctrl.NextDeadline(); ok {
+				t.Fatal("expected no pending deadlines")
+			}
+		})
+	})
+
 	t.Run("func Tick()", func(t *testing.T) {
 		t.Run("it does not return any envelopes", func(t *testing.T) {
 			_, _, ctrl, _ := newController()

@@ -140,6 +140,50 @@ func TestController(t *testing.T) {
 			}
 		})
 
+		t.Run("returns deadlines with the same time in the order they were scheduled", func(t *testing.T) {
+			f := newControllerTestFixture()
+			now := time.Now()
+			later := now.Add(1 * time.Hour)
+
+			var deadlines []dogma.Deadline
+			for i := range 20 {
+				deadlines = append(deadlines, &DeadlineStub[TypeA]{Content: TypeA(fmt.Sprint(i))})
+			}
+
+			f.handler.HandleEventFunc = func(
+				_ context.Context,
+				_ *ProcessRootStub,
+				s dogma.ProcessEventScope[*ProcessRootStub],
+				_ dogma.Event,
+			) error {
+				for _, d := range deadlines {
+					s.ScheduleDeadline(d, later)
+				}
+				return nil
+			}
+
+			// Handle the event several times so that the deadlines are
+			// re-sorted after more are appended.
+			for range 3 {
+				if _, err := f.ctrl.Handle(context.Background(), fact.Ignore, now, f.event); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			envs, err := f.ctrl.Tick(context.Background(), fact.Ignore, later)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			var got, want []string
+			for i, env := range envs {
+				got = append(got, env.Message.MessageDescription())
+				want = append(want, deadlines[i%len(deadlines)].MessageDescription())
+			}
+
+			xtesting.Expect(t, "unexpected deadline order", got, want)
+		})
+
 		t.Run("does not return deadlines for instances that have been ended", func(t *testing.T) {
 			f, createdTime, t1Time, t2Time, _ := setup(t)
 
@@ -222,6 +266,52 @@ func TestController(t *testing.T) {
 				},
 				xtesting.IgnoreMessageID,
 			)
+		})
+	})
+
+	t.Run("NextDeadline", func(t *testing.T) {
+		t.Run("returns false if there are no pending deadlines", func(t *testing.T) {
+			f := newControllerTestFixture()
+
+			if _, ok := f.ctrl.NextDeadline(); ok {
+				t.Fatal("expected no pending deadlines")
+			}
+		})
+
+		t.Run("returns the time of the earliest pending deadline", func(t *testing.T) {
+			f := newControllerTestFixture()
+			now := time.Now()
+			t1Time := now.Add(1 * time.Hour)
+			t2Time := now.Add(2 * time.Hour)
+
+			f.handler.HandleEventFunc = func(
+				_ context.Context,
+				_ *ProcessRootStub,
+				s dogma.ProcessEventScope[*ProcessRootStub],
+				_ dogma.Event,
+			) error {
+				s.ScheduleDeadline(DeadlineA2, t2Time)
+				s.ScheduleDeadline(DeadlineA1, t1Time)
+				return nil
+			}
+
+			if _, err := f.ctrl.Handle(context.Background(), fact.Ignore, now, f.event); err != nil {
+				t.Fatal(err)
+			}
+
+			got, ok := f.ctrl.NextDeadline()
+			if !ok || !got.Equal(t1Time) {
+				t.Fatalf("unexpected next deadline: got %s (%t), want %s", got, ok, t1Time)
+			}
+
+			if _, err := f.ctrl.Tick(context.Background(), fact.Ignore, t1Time); err != nil {
+				t.Fatal(err)
+			}
+
+			got, ok = f.ctrl.NextDeadline()
+			if !ok || !got.Equal(t2Time) {
+				t.Fatalf("unexpected next deadline: got %s (%t), want %s", got, ok, t2Time)
+			}
 		})
 	})
 

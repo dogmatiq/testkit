@@ -34,6 +34,12 @@ type controller interface {
 		now time.Time,
 	) ([]*envelope.Envelope, error)
 
+	// NextDeadline returns the time at which the earliest pending deadline
+	// is scheduled.
+	//
+	// ok is false if the controller has no pending deadlines.
+	NextDeadline() (t time.Time, ok bool)
+
 	// Handle handles a message.
 	//
 	// It returns the messages produced by the handler that need to be

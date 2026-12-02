@@ -13,7 +13,24 @@ The format is based on [Keep a Changelog], and this project adheres to
 
 ## [Unreleased]
 
+### Added
+
+- Added `InSingleTick()`, an option for `AdvanceTime()` that delivers every
+  due deadline at the target time, which was the behavior of `AdvanceTime()`
+  before this release.
+- Added `engine.Engine.NextDeadline()`, which returns the time of the earliest
+  pending deadline.
+
 ### Changed
+
+- **[BC]** `AdvanceTime()` now steps through each deadline that is due before
+  the target time, delivering each one at the time it was scheduled for.
+  Previously, every due deadline was delivered at the target time, so the
+  messages that its handler produced were stamped with the target time.
+  Deadlines that are scheduled while handling another deadline are also
+  delivered at their scheduled time, provided it is not after the target time.
+- Deadlines that are scheduled for the same time are now delivered in the
+  order they were scheduled.
 
 - The message diff in test reports now compares the messages line by line, and
   then compares each changed line word by word. Identifiers, words and numbers
