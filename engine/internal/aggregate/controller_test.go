@@ -27,6 +27,14 @@ func TestControllerHandlerConfig(t *testing.T) {
 	}
 }
 
+func TestControllerNextDeadline(t *testing.T) {
+	f := newControllerTestFixture()
+
+	if _, ok := f.ctrl.NextDeadline(); ok {
+		t.Fatal("expected no pending deadlines")
+	}
+}
+
 func TestControllerTick(t *testing.T) {
 	t.Run("returns no envelopes", func(t *testing.T) {
 		f := newControllerTestFixture()

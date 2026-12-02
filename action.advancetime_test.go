@@ -2,6 +2,7 @@ package testkit_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -112,10 +113,23 @@ func TestAdvanceTime(t *testing.T) {
 			At       time.Time
 		}
 
+		type deadlineFixture struct {
+			startTime  time.Time
+			tm         *testingmock.T
+			buf        *fact.Buffer
+			tc         *Test
+			deliveries []delivery
+			failOn     dogma.Deadline
+		}
+
 		newDeadlineFixture := func(
 			schedule func(dogma.ProcessEventScope[*ProcessRootStub], time.Time),
-		) (time.Time, *fact.Buffer, *Test, *[]delivery) {
-			var deliveries []delivery
+		) *deadlineFixture {
+			fx := &deadlineFixture{
+				startTime: time.Date(2100, 1, 2, 3, 4, 5, 0, time.UTC),
+				tm:        &testingmock.T{},
+				buf:       &fact.Buffer{},
+			}
 
 			app := &ApplicationStub{
 				ConfigureFunc: func(c dogma.ApplicationConfigurer) {
@@ -149,7 +163,11 @@ func TestAdvanceTime(t *testing.T) {
 								s dogma.ProcessDeadlineScope[*ProcessRootStub],
 								m dogma.Deadline,
 							) error {
-								deliveries = append(deliveries, delivery{m.MessageDescription(), s.Now()})
+								if m == fx.failOn {
+									return errors.New("<error>")
+								}
+
+								fx.deliveries = append(fx.deliveries, delivery{m.MessageDescription(), s.Now()})
 
 								// The first deadline schedules another one,
 								// which is due 30 minutes after the first was
@@ -165,21 +183,18 @@ func TestAdvanceTime(t *testing.T) {
 				},
 			}
 
-			startTime := time.Date(2100, 1, 2, 3, 4, 5, 0, time.UTC)
-			buf := &fact.Buffer{}
-
-			tc := Begin(
-				&testingmock.T{},
+			fx.tc = Begin(
+				fx.tm,
 				app,
-				StartTimeAt(startTime),
+				StartTimeAt(fx.startTime),
 				WithUnsafeOperationOptions(
-					engine.WithObserver(buf),
+					engine.WithObserver(fx.buf),
 				),
 			)
 
-			tc.Prepare(RecordEvent(EventA1))
+			fx.tc.Prepare(RecordEvent(EventA1))
 
-			return startTime, buf, tc, &deliveries
+			return fx
 		}
 
 		scheduleAll := func(s dogma.ProcessEventScope[*ProcessRootStub], now time.Time) {
@@ -199,90 +214,148 @@ func TestAdvanceTime(t *testing.T) {
 		}
 
 		t.Run("it delivers each due deadline at its scheduled time", func(t *testing.T) {
-			startTime, buf, tc, deliveries := newDeadlineFixture(scheduleAll)
+			fx := newDeadlineFixture(scheduleAll)
 
-			tc.Prepare(AdvanceTime(ByDuration(72 * time.Hour)))
+			fx.tc.Prepare(AdvanceTime(ByDuration(72 * time.Hour)))
 
 			xtesting.Expect(
 				t,
 				"unexpected deadline deliveries",
-				*deliveries,
+				fx.deliveries,
 				[]delivery{
-					{DeadlineA1.MessageDescription(), startTime.Add(1 * time.Hour)},
-					{DeadlineB1.MessageDescription(), startTime.Add(90 * time.Minute)},
-					{DeadlineA2.MessageDescription(), startTime.Add(2 * time.Hour)},
+					{DeadlineA1.MessageDescription(), fx.startTime.Add(1 * time.Hour)},
+					{DeadlineB1.MessageDescription(), fx.startTime.Add(90 * time.Minute)},
+					{DeadlineA2.MessageDescription(), fx.startTime.Add(2 * time.Hour)},
 				},
 			)
 
 			xtesting.Expect(
 				t,
 				"unexpected tick times",
-				tickTimes(buf),
+				tickTimes(fx.buf),
 				[]time.Time{
-					startTime.Add(1 * time.Hour),
-					startTime.Add(90 * time.Minute),
-					startTime.Add(2 * time.Hour),
-					startTime.Add(72 * time.Hour),
+					fx.startTime.Add(1 * time.Hour),
+					fx.startTime.Add(90 * time.Minute),
+					fx.startTime.Add(2 * time.Hour),
+					fx.startTime.Add(72 * time.Hour),
 				},
 			)
 		})
 
 		t.Run("it leaves deadlines that are due after the target time pending", func(t *testing.T) {
-			startTime, _, tc, deliveries := newDeadlineFixture(scheduleAll)
+			fx := newDeadlineFixture(scheduleAll)
 
-			tc.Prepare(AdvanceTime(ByDuration(72 * time.Hour)))
-			*deliveries = nil
+			fx.tc.Prepare(AdvanceTime(ByDuration(72 * time.Hour)))
+			fx.deliveries = nil
 
-			tc.Prepare(AdvanceTime(ByDuration(28 * time.Hour)))
+			fx.tc.Prepare(AdvanceTime(ByDuration(28 * time.Hour)))
 
 			xtesting.Expect(
 				t,
 				"unexpected deadline deliveries",
-				*deliveries,
+				fx.deliveries,
 				[]delivery{
-					{DeadlineA3.MessageDescription(), startTime.Add(100 * time.Hour)},
+					{DeadlineA3.MessageDescription(), fx.startTime.Add(100 * time.Hour)},
 				},
 			)
 		})
 
 		t.Run("it delivers deadlines that are due at the target time in a single tick", func(t *testing.T) {
-			startTime, buf, tc, deliveries := newDeadlineFixture(
+			fx := newDeadlineFixture(
 				func(s dogma.ProcessEventScope[*ProcessRootStub], now time.Time) {
 					s.ScheduleDeadline(DeadlineA2, now.Add(1*time.Hour))
 				},
 			)
 
-			tc.Prepare(AdvanceTime(ByDuration(1 * time.Hour)))
+			fx.tc.Prepare(AdvanceTime(ByDuration(1 * time.Hour)))
 
 			xtesting.Expect(
 				t,
 				"unexpected deadline deliveries",
-				*deliveries,
+				fx.deliveries,
 				[]delivery{
-					{DeadlineA2.MessageDescription(), startTime.Add(1 * time.Hour)},
+					{DeadlineA2.MessageDescription(), fx.startTime.Add(1 * time.Hour)},
 				},
 			)
 
 			xtesting.Expect(
 				t,
 				"unexpected tick times",
-				tickTimes(buf),
+				tickTimes(fx.buf),
 				[]time.Time{
-					startTime.Add(1 * time.Hour),
+					fx.startTime.Add(1 * time.Hour),
+				},
+			)
+		})
+
+		t.Run("it stops stepping if handling a deadline fails", func(t *testing.T) {
+			fx := newDeadlineFixture(scheduleAll)
+			fx.failOn = DeadlineA1
+			fx.tm.FailSilently = true
+
+			fx.tc.Prepare(AdvanceTime(ByDuration(72 * time.Hour)))
+
+			if !fx.tm.Failed() {
+				t.Fatal("expected test to fail")
+			}
+
+			if len(fx.deliveries) != 0 {
+				t.Fatalf("unexpected deadline deliveries: %v", fx.deliveries)
+			}
+
+			xtesting.Expect(
+				t,
+				"unexpected tick times",
+				tickTimes(fx.buf),
+				[]time.Time{
+					fx.startTime.Add(1 * time.Hour),
+				},
+			)
+		})
+
+		t.Run("it does not move the clock backwards to deliver overdue deadlines", func(t *testing.T) {
+			fx := newDeadlineFixture(scheduleAll)
+			resumeTime := fx.startTime.Add(3 * time.Hour)
+
+			fx.tc.DisableHandlers("<process>")
+			fx.tc.Prepare(AdvanceTime(ToTime(resumeTime)))
+
+			fx.tc.EnableHandlers("<process>")
+			fx.tc.Prepare(AdvanceTime(ByDuration(1 * time.Hour)))
+
+			xtesting.Expect(
+				t,
+				"unexpected deadline deliveries",
+				fx.deliveries,
+				[]delivery{
+					{DeadlineA1.MessageDescription(), resumeTime},
+					{DeadlineA2.MessageDescription(), resumeTime},
+					{DeadlineB1.MessageDescription(), resumeTime},
+				},
+			)
+
+			xtesting.Expect(
+				t,
+				"unexpected tick times",
+				tickTimes(fx.buf),
+				[]time.Time{
+					resumeTime,
+					resumeTime,
+					resumeTime.Add(1 * time.Hour),
 				},
 			)
 		})
 
 		t.Run("it delivers due deadlines at the target time when passed InSingleTick()", func(t *testing.T) {
-			startTime, buf, tc, deliveries := newDeadlineFixture(scheduleAll)
-			targetTime := startTime.Add(72 * time.Hour)
+			fx := newDeadlineFixture(scheduleAll)
+			targetTime := fx.startTime.Add(72 * time.Hour)
 
-			tc.Prepare(AdvanceTime(ByDuration(72*time.Hour), InSingleTick()))
+			fx.tc.Prepare(AdvanceTime(ByDuration(72*time.Hour), InSingleTick()))
 
 			xtesting.Expect(
 				t,
 				"unexpected deadline deliveries",
-				*deliveries,
+				fx.deliveries,
 				[]delivery{
 					{DeadlineA1.MessageDescription(), targetTime},
 					{DeadlineA2.MessageDescription(), targetTime},
@@ -293,7 +366,7 @@ func TestAdvanceTime(t *testing.T) {
 			xtesting.Expect(
 				t,
 				"unexpected tick times",
-				tickTimes(buf),
+				tickTimes(fx.buf),
 				[]time.Time{
 					targetTime,
 				},
