@@ -36,6 +36,12 @@ func (c *Controller) Tick(
 	return nil, nil
 }
 
+// NextDeadline always returns false, because integration handlers do not
+// schedule deadlines.
+func (c *Controller) NextDeadline() (time.Time, bool) {
+	return time.Time{}, false
+}
+
 // Handle handles a message.
 func (c *Controller) Handle(
 	ctx context.Context,

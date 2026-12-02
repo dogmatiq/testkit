@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"sync"
+	"time"
 	"uuid"
 
 	"github.com/dogmatiq/dogma"
@@ -105,6 +106,34 @@ func (e *Engine) Tick(
 	)
 
 	return err
+}
+
+// NextDeadline returns the time at which the earliest pending deadline is
+// scheduled.
+//
+// Only deadlines belonging to handlers that are enabled by the given options
+// are considered. ok is false if there are no such deadlines.
+func (e *Engine) NextDeadline(
+	options ...OperationOption,
+) (t time.Time, ok bool) {
+	oo := newOperationOptions(e, options)
+
+	e.m.Lock()
+	defer e.m.Unlock()
+
+	for _, c := range e.controllers {
+		if skip, _ := e.skipHandler(c.HandlerConfig(), oo); skip {
+			continue
+		}
+
+		if next, has := c.NextDeadline(); has {
+			if !ok || next.Before(t) {
+				t, ok = next, true
+			}
+		}
+	}
+
+	return t, ok
 }
 
 func (e *Engine) tick(

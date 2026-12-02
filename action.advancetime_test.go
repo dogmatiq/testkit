@@ -1,6 +1,7 @@
 package testkit_test
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"testing"
@@ -103,6 +104,201 @@ func TestAdvanceTime(t *testing.T) {
 			t.Fatalf("unexpected file: %s", loc.File)
 		}
 		xtesting.Expect(t, "unexpected line", loc.Line, 50)
+	})
+
+	t.Run("when there are pending deadlines", func(t *testing.T) {
+		type delivery struct {
+			Deadline string
+			At       time.Time
+		}
+
+		newDeadlineFixture := func(
+			schedule func(dogma.ProcessEventScope[*ProcessRootStub], time.Time),
+		) (time.Time, *fact.Buffer, *Test, *[]delivery) {
+			var deliveries []delivery
+
+			app := &ApplicationStub{
+				ConfigureFunc: func(c dogma.ApplicationConfigurer) {
+					c.Identity("<app>", "6ad9b5bb-d0a1-4f6e-a6d1-a9e3a8d8e2a6")
+					c.Routes(
+						dogma.ViaProcess(&ProcessMessageHandlerStub[*ProcessRootStub]{
+							ConfigureFunc: func(c dogma.ProcessConfigurer) {
+								c.Identity("<process>", "0b8bdbd2-56f3-4b8a-9d37-3cf8a8c7a1a4")
+								c.Routes(
+									dogma.HandlesEvent[*EventStub[TypeA]](),
+									dogma.SchedulesDeadline[*DeadlineStub[TypeA]](),
+									dogma.SchedulesDeadline[*DeadlineStub[TypeB]](),
+									dogma.ExecutesCommand[*CommandStub[TypeA]](),
+								)
+							},
+							RouteEventToInstanceFunc: func(context.Context, dogma.Event) (string, bool, error) {
+								return "<instance>", true, nil
+							},
+							HandleEventFunc: func(
+								_ context.Context,
+								_ *ProcessRootStub,
+								s dogma.ProcessEventScope[*ProcessRootStub],
+								_ dogma.Event,
+							) error {
+								schedule(s, s.Now())
+								return nil
+							},
+							HandleDeadlineFunc: func(
+								_ context.Context,
+								_ *ProcessRootStub,
+								s dogma.ProcessDeadlineScope[*ProcessRootStub],
+								m dogma.Deadline,
+							) error {
+								deliveries = append(deliveries, delivery{m.MessageDescription(), s.Now()})
+
+								// The first deadline schedules another one,
+								// which is due 30 minutes after the first was
+								// scheduled for.
+								if m == DeadlineA1 {
+									s.ScheduleDeadline(DeadlineB1, s.ScheduledFor().Add(30*time.Minute))
+								}
+
+								return nil
+							},
+						}),
+					)
+				},
+			}
+
+			startTime := time.Date(2100, 1, 2, 3, 4, 5, 0, time.UTC)
+			buf := &fact.Buffer{}
+
+			tc := Begin(
+				&testingmock.T{},
+				app,
+				StartTimeAt(startTime),
+				WithUnsafeOperationOptions(
+					engine.WithObserver(buf),
+				),
+			)
+
+			tc.Prepare(RecordEvent(EventA1))
+
+			return startTime, buf, tc, &deliveries
+		}
+
+		scheduleAll := func(s dogma.ProcessEventScope[*ProcessRootStub], now time.Time) {
+			s.ScheduleDeadline(DeadlineA3, now.Add(100*time.Hour))
+			s.ScheduleDeadline(DeadlineA2, now.Add(2*time.Hour))
+			s.ScheduleDeadline(DeadlineA1, now.Add(1*time.Hour))
+		}
+
+		tickTimes := func(buf *fact.Buffer) []time.Time {
+			var times []time.Time
+			for _, f := range buf.Facts() {
+				if f, ok := f.(fact.TickCycleBegun); ok {
+					times = append(times, f.EngineTime)
+				}
+			}
+			return times
+		}
+
+		t.Run("it delivers each due deadline at its scheduled time", func(t *testing.T) {
+			startTime, buf, tc, deliveries := newDeadlineFixture(scheduleAll)
+
+			tc.Prepare(AdvanceTime(ByDuration(72 * time.Hour)))
+
+			xtesting.Expect(
+				t,
+				"unexpected deadline deliveries",
+				*deliveries,
+				[]delivery{
+					{DeadlineA1.MessageDescription(), startTime.Add(1 * time.Hour)},
+					{DeadlineB1.MessageDescription(), startTime.Add(90 * time.Minute)},
+					{DeadlineA2.MessageDescription(), startTime.Add(2 * time.Hour)},
+				},
+			)
+
+			xtesting.Expect(
+				t,
+				"unexpected tick times",
+				tickTimes(buf),
+				[]time.Time{
+					startTime.Add(1 * time.Hour),
+					startTime.Add(90 * time.Minute),
+					startTime.Add(2 * time.Hour),
+					startTime.Add(72 * time.Hour),
+				},
+			)
+		})
+
+		t.Run("it leaves deadlines that are due after the target time pending", func(t *testing.T) {
+			startTime, _, tc, deliveries := newDeadlineFixture(scheduleAll)
+
+			tc.Prepare(AdvanceTime(ByDuration(72 * time.Hour)))
+			*deliveries = nil
+
+			tc.Prepare(AdvanceTime(ByDuration(28 * time.Hour)))
+
+			xtesting.Expect(
+				t,
+				"unexpected deadline deliveries",
+				*deliveries,
+				[]delivery{
+					{DeadlineA3.MessageDescription(), startTime.Add(100 * time.Hour)},
+				},
+			)
+		})
+
+		t.Run("it delivers deadlines that are due at the target time in a single tick", func(t *testing.T) {
+			startTime, buf, tc, deliveries := newDeadlineFixture(
+				func(s dogma.ProcessEventScope[*ProcessRootStub], now time.Time) {
+					s.ScheduleDeadline(DeadlineA2, now.Add(1*time.Hour))
+				},
+			)
+
+			tc.Prepare(AdvanceTime(ByDuration(1 * time.Hour)))
+
+			xtesting.Expect(
+				t,
+				"unexpected deadline deliveries",
+				*deliveries,
+				[]delivery{
+					{DeadlineA2.MessageDescription(), startTime.Add(1 * time.Hour)},
+				},
+			)
+
+			xtesting.Expect(
+				t,
+				"unexpected tick times",
+				tickTimes(buf),
+				[]time.Time{
+					startTime.Add(1 * time.Hour),
+				},
+			)
+		})
+
+		t.Run("it delivers due deadlines at the target time when passed InSingleTick()", func(t *testing.T) {
+			startTime, buf, tc, deliveries := newDeadlineFixture(scheduleAll)
+			targetTime := startTime.Add(72 * time.Hour)
+
+			tc.Prepare(AdvanceTime(ByDuration(72*time.Hour), InSingleTick()))
+
+			xtesting.Expect(
+				t,
+				"unexpected deadline deliveries",
+				*deliveries,
+				[]delivery{
+					{DeadlineA1.MessageDescription(), targetTime},
+					{DeadlineA2.MessageDescription(), targetTime},
+					{DeadlineB1.MessageDescription(), targetTime},
+				},
+			)
+
+			xtesting.Expect(
+				t,
+				"unexpected tick times",
+				tickTimes(buf),
+				[]time.Time{
+					targetTime,
+				},
+			)
+		})
 	})
 
 	t.Run("passed a ToTime() adjustment", func(t *testing.T) {

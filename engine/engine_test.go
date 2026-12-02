@@ -59,6 +59,7 @@ func newEngineFixture() *engineFixture {
 				dogma.HandlesEvent[*engineForeignEventForProcess](),
 				dogma.HandlesEvent[*engineAggregateEvent](),
 				dogma.ExecutesCommand[*engineIntegrationCommand](),
+				dogma.SchedulesDeadline[*DeadlineStub[TypeA]](),
 			)
 		},
 		RouteEventToInstanceFunc: func(context.Context, dogma.Event) (string, bool, error) {
@@ -421,6 +422,79 @@ func TestEngine_Dispatch(t *testing.T) {
 				xtesting.Expect(t, "unexpected message", skipped[0].Envelope.Message, c.Message)
 				xtesting.Expect(t, "unexpected reason", skipped[0].Reason, c.Reason)
 			})
+		}
+	})
+}
+
+func TestEngine_NextDeadline(t *testing.T) {
+	setup := func(t *testing.T) (*engineFixture, time.Time) {
+		t.Helper()
+
+		fx := newEngineFixture()
+		now := time.Now()
+		t1Time := now.Add(1 * time.Hour)
+
+		fx.process.HandleEventFunc = func(
+			_ context.Context,
+			_ *ProcessRootStub,
+			s dogma.ProcessEventScope[*ProcessRootStub],
+			_ dogma.Event,
+		) error {
+			s.ScheduleDeadline(DeadlineA2, now.Add(2*time.Hour))
+			s.ScheduleDeadline(DeadlineA1, t1Time)
+			return nil
+		}
+
+		if err := fx.engine.Dispatch(
+			context.Background(),
+			&engineForeignEventForProcess{},
+			WithCurrentTime(now),
+		); err != nil {
+			t.Fatal(err)
+		}
+
+		return fx, t1Time
+	}
+
+	t.Run("it returns false if there are no pending deadlines", func(t *testing.T) {
+		fx := newEngineFixture()
+
+		if _, ok := fx.engine.NextDeadline(); ok {
+			t.Fatal("expected no pending deadlines")
+		}
+	})
+
+	t.Run("it returns the time of the earliest pending deadline", func(t *testing.T) {
+		fx, t1Time := setup(t)
+
+		got, ok := fx.engine.NextDeadline()
+		if !ok {
+			t.Fatal("expected a pending deadline")
+		}
+
+		if !got.Equal(t1Time) {
+			t.Fatalf("unexpected deadline time: got %s, want %s", got, t1Time)
+		}
+	})
+
+	t.Run("it ignores deadlines of disabled handlers", func(t *testing.T) {
+		fx, _ := setup(t)
+
+		if _, ok := fx.engine.NextDeadline(EnableProcesses(false)); ok {
+			t.Fatal("expected no pending deadlines")
+		}
+
+		if _, ok := fx.engine.NextDeadline(EnableHandler("<process>", false)); ok {
+			t.Fatal("expected no pending deadlines")
+		}
+	})
+
+	t.Run("it returns false after the engine is reset", func(t *testing.T) {
+		fx, _ := setup(t)
+		fx.engine.Reset()
+
+		if _, ok := fx.engine.NextDeadline(); ok {
+			t.Fatal("expected no pending deadlines")
 		}
 	})
 }

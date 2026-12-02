@@ -59,6 +59,12 @@ func (c *Controller) Tick(
 	return nil, nil
 }
 
+// NextDeadline always returns false, because aggregate handlers do not
+// schedule deadlines.
+func (c *Controller) NextDeadline() (time.Time, bool) {
+	return time.Time{}, false
+}
+
 // Handle handles a message.
 func (c *Controller) Handle(
 	_ context.Context,

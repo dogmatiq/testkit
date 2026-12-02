@@ -75,6 +75,16 @@ func (c *Controller) Tick(
 	return ready, nil
 }
 
+// NextDeadline returns the time at which the earliest pending deadline is
+// scheduled.
+func (c *Controller) NextDeadline() (time.Time, bool) {
+	if len(c.deadlines) == 0 {
+		return time.Time{}, false
+	}
+
+	return c.deadlines[0].ScheduledFor, true
+}
+
 // Handle handles a message.
 func (c *Controller) Handle(
 	ctx context.Context,
@@ -361,7 +371,9 @@ func (c *Controller) handle(ctx context.Context, s *scope) error {
 func (c *Controller) scheduleDeadlines(s *scope) {
 	c.deadlines = append(c.deadlines, s.pending...)
 
-	sort.Slice(
+	// Use a stable sort so that deadlines scheduled for the same time are
+	// delivered in the order they were scheduled.
+	sort.SliceStable(
 		c.deadlines,
 		func(i, j int) bool {
 			ti := c.deadlines[i].ScheduledFor
